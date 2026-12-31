@@ -1,0 +1,63 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Tessera • RePAIR</title>
+<style>
+body{background:#f5f2eb;color:#243b36;font:15px system-ui;margin:3% auto;padding:0 4%;max-width:1060px}h1{font:44px Georgia;margin:8px 0}small{letter-spacing:2px}a{color:#a04728}button,select,input::file-selector-button{font:inherit;border:1px solid #b3bcb2;border-radius:7px;background:white;color:inherit;padding:9px;cursor:pointer}button:hover,button.active{background:#185449;color:white}section{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}canvas{width:100%;background:#142825;border-radius:12px;touch-action:none;cursor:move}#meta{font:14px monospace}label{display:flex;align-items:center;gap:5px}input{accent-color:#b96543}p{line-height:1.55}#hint{padding:16px;background:#e6e7db;border-radius:10px}select{max-width:100%}
+</style>
+<small>POMPEII / RePAIR · 2D OPEN DISCOVERY</small><h1>Tessera</h1>
+<div id="hint">Choose <b>2D_OPEN_DISCOVERY.zip</b> from <a href="https://zenodo.org/records/15800029" target="_blank">Zenodo</a>. Keep it zipped. Images stay on your device.<p><input type=file id=file accept=".zip"></p><span id=status></span></div>
+<div id=work hidden><section><button id=prev>←</button><select id=list></select><button id=next>→</button><span id=count></span></section>
+<canvas width=1300 height=710 id=c></canvas>
+<section><label>Rotate B <input id=angle type=range min=-180 max=180 step=.2 value=0></label><label>Zoom <input id=zoom type=range min=.4 max=4 value=1 step=.05></label><label><input type=checkbox id=tint>Highlight B</label><button id=reset>Reset fit</button></section>
+<div id=meta></div><p>Drag fragment B to adjust. Scores describe the original fit. Lower is better. A short matching edge can occur by chance.</p>
+<section><button id=keep>★ Save candidate</button><button id=reject>Reject</button><button id=exp>Export reviews (JSON)</button><span id=total></span></section>
+<p>Reviews last until this tab closes. Export before leaving.</p></div>
+<details><summary>Method and credits</summary><p>Compares reversed edge segments at 64, 112 and 176 pixels, fits a rotation and translation, and penalizes color differences, short seams and overlap. Only shortlisted pairs appear. No scale changes or mirroring. Scores are heuristic, not probabilities. Confirm any proposed join with a specialist.</p><p>Tsesmelis et al., Re-assembling the past, NeurIPS 2024. <a href="https://repairproject.github.io/RePAIR_dataset/">RePAIR project</a>. Follow the dataset terms for images and derived materials.</p></details>
+<script>
+const [images,pairs]=/*DATA*/, $=id=>document.getElementById(id),ctx=$('c').getContext('2d'),reviews={};let i=0,A,B,scale,tx,ty,dx,dy,drag,gen=0
+const source=/*BOXES*/null
+async function unzip(file){
+ let buf=await file.arrayBuffer(),v=new DataView(buf),u=p=>v.getUint16(p,true),l=p=>v.getUint32(p,true),end=buf.byteLength-22
+ while(end>0&&l(end)!=0x06054b50)end--
+ if(!end)throw Error('Invalid ZIP')
+ for(let j=0,p=l(end+16);j<u(end+10);j++){
+ let name=new TextDecoder().decode(buf.slice(p+46,p+46+u(p+28))),id=name.split('/').pop().replace(/\.png$/i,''),off=l(p+42),s=off+30+u(off+26)+u(off+28)
+ if(source[id]&&/\.png$/i.test(name)){let blob=new Blob([buf.slice(s,s+l(p+20))]);images[id]=u(p+10)===0?blob:await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob()}
+ p+=46+u(p+28)+u(p+30)+u(p+32)}
+ if(!Object.keys(source).every(k=>images[k]))throw Error('Use the original RePAIR 2D Open Discovery ZIP.')
+}
+async function get(k){if(source)return createImageBitmap(images[k],...source[k]);let im=new Image;im.src=images[k];await im.decode();return im}
+function draw(){
+ if(!A||!B)return
+ let [,,,r,x,y]=pairs[i],g=ctx,z=scale*+$('zoom').value
+ g.resetTransform();g.clearRect(0,0,1300,710);g.translate(650,355);g.scale(z,z);g.translate(-tx,-ty);g.drawImage(A,0,0)
+ g.translate(x+dx,y+dy);g.rotate(r);g.translate(B.width/2,B.height/2);g.rotate(+$('angle').value*Math.PI/180);g.translate(-B.width/2,-B.height/2)
+ g.filter=$('tint').checked?'sepia(100%) hue-rotate(125deg) saturate(250%)':'none';g.drawImage(B,0,0);g.filter='none'
+}
+function fit(){
+ let [,,,r,x,y]=pairs[i],xs=[0,A.width],ys=[0,A.height]
+ for(let a of [0,B.width])for(let b of [0,B.height]){xs.push(x+a*Math.cos(r)-b*Math.sin(r));ys.push(y+a*Math.sin(r)+b*Math.cos(r))}
+ const mid=a=>(Math.min(...a)+Math.max(...a))/2,span=a=>Math.max(...a)-Math.min(...a)
+ tx=mid(xs);ty=mid(ys);scale=Math.min(1130/span(xs),600/span(ys));dx=dy=0;$('angle').value=0;$('zoom').value=1;draw()
+}
+function state(){
+ for(let k of ['keep','reject'])$(k).className=reviews[i]?.decision===k?'active':''
+ $('total').textContent=Object.keys(reviews).length+' reviewed'
+}
+async function show(n){
+ let token=++gen;i=(n+pairs.length)%pairs.length;$('list').selectedIndex=i
+ let [score,a,b,r,x,y,e,len,col]=pairs[i];$('count').textContent=(i+1)+' / '+pairs.length
+ let ims=await Promise.all([get(a),get(b)]);if(token!==gen)return
+ A?.close?.();B?.close?.();[A,B]=ims;fit();if(reviews[i]){dx=reviews[i].dx;dy=reviews[i].dy;$('angle').value=reviews[i].degrees;draw()}
+ $('meta').textContent='Score '+score+'   ·   edge RMS '+e+' px   ·   seam ~'+len+' px   ·   color difference '+col+'/255';state()
+}
+function start(){$('hint').hidden=true;$('work').hidden=false;return show(0)}
+pairs.forEach(([s,a,b],n)=>$('list').add(new Option((n+1)+'   '+a+' + '+b,n)))
+$('file').onchange=async e=>{try{$('status').textContent='Reading fragments…';await unzip(e.target.files[0]);await start()}catch(err){$('hint').hidden=false;$('status').textContent=err.message}}
+$('list').onchange=e=>show(+e.target.value);$('prev').onclick=()=>show(i-1);$('next').onclick=()=>show(i+1)
+$('reset').onclick=fit;for(let k of ['angle','zoom','tint'])$(k).oninput=draw
+$('c').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,dx,dy]}
+$('c').onpointermove=e=>{if(drag){let f=1300/e.target.clientWidth/scale/+$('zoom').value;dx=drag[2]+f*(e.clientX-drag[0]);dy=drag[3]+f*(e.clientY-drag[1]);draw()}}
+$('c').onlostpointercapture=()=>drag=null
+for(let k of ['keep','reject'])$(k).onclick=()=>{reviews[i]={decision:k,initial:pairs[i],dx,dy,degrees:+$('angle').value};$('list').options[i].text=(k==='keep'?'★ ':'× ')+$('list').options[i].text.replace(/^[★×] /,'');state()}
+$('exp').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(reviews,null,2)],{type:'application/json'}));a.download='reviews.json';a.click()}
+if(!source)start()
+</script>
