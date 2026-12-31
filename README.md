@@ -6,7 +6,7 @@ Search for possible joins between Pompeii fresco fragments in the [RePAIR datase
 
 1. Download 2D_OPEN_DISCOVERY.zip from Zenodo and keep it zipped. Follow the dataset terms.
 2. Open [Actions](https://github.com/generousjj/tessera/actions), choose a successful run, download its 2D_OPEN_DISCOVERY artifact and extract the artifact.
-3. Open Tessera.html in desktop Chrome and select the original Zenodo ZIP. Drag fragment B to adjust a proposed join. Export your decisions before closing.
+3. Open Tessera.html in Safari or Chrome (iPhone needs iOS 16.4 or later) and select the original Zenodo ZIP. Drag fragment B to adjust a proposed join. Export your decisions before closing.
 
 The first local search used 62 PNGs. The first three pairs for inspection were RPf_00933 with RPf_00834, RPf_00763 with RPf_00909, and RPf_00939 with RPf_00933. These are unverified hypotheses. Look for continuing painted details across the seam and check for overlap and competing placements.
 

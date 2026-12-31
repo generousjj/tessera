@@ -3,7 +3,7 @@
 body{background:#f5f2eb;color:#243b36;font:15px system-ui;margin:3% auto;padding:0 4%;max-width:1060px}h1{font:44px Georgia;margin:8px 0}small{letter-spacing:2px}a{color:#a04728}button,select,input::file-selector-button{font:inherit;border:1px solid #b3bcb2;border-radius:7px;background:white;color:inherit;padding:9px;cursor:pointer}button:hover,button.active{background:#185449;color:white}section{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}canvas{width:100%;background:#142825;border-radius:12px;touch-action:none;cursor:move}#meta{font:14px monospace}label{display:flex;align-items:center;gap:5px}input{accent-color:#b96543}p{line-height:1.55}#hint{padding:16px;background:#e6e7db;border-radius:10px}select{max-width:100%}
 </style>
 <small>POMPEII / RePAIR · 2D OPEN DISCOVERY</small><h1>Tessera</h1>
-<div id="hint">To see photos, download <a href="https://zenodo.org/records/15800029/files/2D_OPEN_DISCOVERY.zip">2D_OPEN_DISCOVERY.zip</a> from <a href="https://zenodo.org/records/15800029" target="_blank">Zenodo</a>. Keep it zipped. Images stay on your device.<p><input type=file id=file accept=".zip"></p><span id=status></span></div>
+<div id="hint">To see photos, download <a href="https://zenodo.org/records/15800029/files/2D_OPEN_DISCOVERY.zip">2D_OPEN_DISCOVERY.zip</a> from <a href="https://zenodo.org/records/15800029" target="_blank">Zenodo</a>. Keep it zipped. On iPhone, tap Download, then Choose File and pick it from Downloads. Images stay on your device.<p><input type=file id=file accept=".zip,application/zip"></p><span id=status></span></div>
 <div id=work hidden><button id=return>← All candidates</button><section><button id=prev>←</button><select id=list></select><button id=next>→</button><span id=count></span></section>
 <canvas width=1300 height=710 id=c></canvas>
 <section><label>Rotate B <input id=angle type=range min=-180 max=180 step=.2 value=0></label><label>Zoom <input id=zoom type=range min=.4 max=4 value=1 step=.05></label><label><input type=checkbox id=tint>Highlight B</label><button id=reset>Reset fit</button></section>
@@ -24,13 +24,40 @@ async function unzip(file){
  p+=46+u(p+28)+u(p+30)+u(p+32)}
  if(!Object.keys(source).every(k=>images[k]))throw Error('Use the original RePAIR 2D Open Discovery ZIP.')
 }
-async function get(k){if(source)return createImageBitmap(images[k],...source[k]);let im=new Image;im.src=images[k];await im.decode();return im}
+// Decode a PNG row by row and keep only the crop, so huge scans fit in phone memory
+async function cropPng(blob,[cx,cy,cw,ch]){
+ let b=new Uint8Array(await blob.arrayBuffer()),v=new DataView(b.buffer),w=v.getUint32(16),parts=[]
+ if(b[24]!==8||b[25]!==6||b[28])return createImageBitmap(blob,cx,cy,cw,ch)
+ for(let p=8;p<b.length;){let n=v.getUint32(p);if(v.getUint32(p+4)===0x49444154)parts.push(b.subarray(p+8,p+8+n));p+=n+12}
+ let rd=new Blob(parts).stream().pipeThrough(new DecompressionStream('deflate')).getReader(),L=w*4
+ let row=new Uint8Array(L+1),prev=new Uint8Array(L+1),fill=0,y=0,out=new ImageData(cw,ch)
+ while(y<cy+ch){
+  let {done,value}=await rd.read();if(done)throw Error('Incomplete image')
+  for(let q=0;q<value.length&&y<cy+ch;){
+   let n=Math.min(L+1-fill,value.length-q);row.set(value.subarray(q,q+n),fill);q+=n;fill+=n
+   if(fill<=L)break
+   let f=row[0]
+   if(f===1)for(let i=5;i<=L;i++)row[i]+=row[i-4]
+   else if(f===2)for(let i=1;i<=L;i++)row[i]+=prev[i]
+   else if(f===3)for(let i=1;i<=L;i++)row[i]+=((i>4?row[i-4]:0)+prev[i])>>1
+   else if(f===4)for(let i=1;i<=L;i++){let a=i>4?row[i-4]:0,u=prev[i],c=i>4?prev[i-4]:0,A=Math.abs(u-c),B=Math.abs(a-c),C=Math.abs(a+u-2*c);row[i]+=A<=B&&A<=C?a:B<=C?u:c}
+   if(y>=cy)out.data.set(row.subarray(1+cx*4,1+(cx+cw)*4),(y-cy)*cw*4)
+   let t=prev;prev=row;row=t;fill=0;y++
+  }
+ }
+ rd.cancel().catch(()=>{})
+ let c=document.createElement('canvas');c.width=cw;c.height=ch;c.getContext('2d').putImageData(out,0,0);return c
+}
+const cache={};let queue=Promise.resolve()
+function get(k){if(!cache[k]){cache[k]=queue.then(()=>load(k));queue=cache[k].catch(()=>{delete cache[k]})}return cache[k]}
+async function load(k){if(source)return cropPng(images[k],source[k]);let im=new Image;im.src=images[k];await im.decode();return im}
 function draw(){
  if(!A||!B)return
  let [,,,r,x,y]=pairs[i],g=ctx,z=scale*+$('zoom').value
  g.resetTransform();g.clearRect(0,0,1300,710);g.translate(650,355);g.scale(z,z);g.translate(-tx,-ty);g.drawImage(A,0,0)
  g.translate(x+dx,y+dy);g.rotate(r);g.translate(B.width/2,B.height/2);g.rotate(+$('angle').value*Math.PI/180);g.translate(-B.width/2,-B.height/2)
- g.filter=$('tint').checked?'sepia(100%) hue-rotate(125deg) saturate(250%)':'none';g.drawImage(B,0,0);g.filter='none'
+ g.drawImage(B,0,0)
+ if($('tint').checked){let t=document.createElement('canvas'),h=t.getContext('2d');t.width=B.width;t.height=B.height;h.drawImage(B,0,0);h.globalCompositeOperation='source-in';h.fillStyle='#18b7a0';h.fillRect(0,0,t.width,t.height);g.globalAlpha=.45;g.drawImage(t,0,0);g.globalAlpha=1}
 }
 function fit(){
  let [,,,r,x,y]=pairs[i],xs=[0,A.width],ys=[0,A.height]
@@ -46,7 +73,7 @@ async function show(n){
  let token=++gen;i=(n+pairs.length)%pairs.length;$('list').selectedIndex=i
  let [score,a,b,r,x,y,m]=pairs[i];$('count').textContent=(i+1)+' / '+pairs.length
  let ims=await Promise.all([get(a),get(b)]);if(token!==gen)return
- A?.close?.();B?.close?.();[A,B]=ims;fit();if(reviews[i]){dx=reviews[i].dx;dy=reviews[i].dy;$('angle').value=reviews[i].degrees;draw()}
+ [A,B]=ims;fit();if(reviews[i]){dx=reviews[i].dx;dy=reviews[i].dy;$('angle').value=reviews[i].degrees;draw()}
  $('meta').textContent='Placement confidence '+score+'%   ·   pair match '+m;state()
 }
 function start(){$('hint').hidden=true;loaded=true;render();if($('status').dataset.pick)inspect(i)}
@@ -70,7 +97,7 @@ if(!source)start()
 .tile em{display:block;height:4px;background:#e5ded1;margin:12px 0;border-radius:5px}
 .tile em i{display:block;background:#c7734d;height:100%}
 #q{padding:11px;border:1px solid #b3bcb2;border-radius:8px;font:inherit;width:170px}
-#hint input{max-width:100%}#pages{justify-content:center}#list{width:min(100%,270px)}
+#hint input{max-width:100%}@media(pointer:coarse){button,select,input,#q{font-size:16px}input[type=range]{height:32px}#q{width:200px}}#pages{justify-content:center}#list{width:min(100%,270px)}
 h2{font:32px Georgia;margin-bottom:0}button:disabled{opacity:.5}
 </style>
 <div id=gallery><h2>Candidate joins</h2>
@@ -98,7 +125,7 @@ function render(){
     for(let h of [0,b.width])for(let k of [0,b.height]){u.push(x+h*Math.cos(r)-k*Math.sin(r));v.push(y+h*Math.sin(r)+k*Math.cos(r))}
     let z=Math.min(510/(Math.max(...u)-Math.min(...u)),310/(Math.max(...v)-Math.min(...v)))
     g.translate(270,170);g.scale(z,z);g.translate(-(Math.max(...u)+Math.min(...u))/2,-(Math.max(...v)+Math.min(...v))/2)
-    g.drawImage(a,0,0);g.translate(x,y);g.rotate(r);g.drawImage(b,0,0);a.close();b.close()
+    g.drawImage(a,0,0);g.translate(x,y);g.rotate(r);g.drawImage(b,0,0)
    })
   }
  }
