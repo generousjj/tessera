@@ -1,1 +1,30 @@
-# tessera
+# Tessera
+
+Search for possible joins between Pompeii fresco fragments in the [RePAIR dataset](https://zenodo.org/records/15800029). This experimental 2D tool uses outlines and color. It cannot verify a physical join or process 3D meshes.
+
+## Review candidates
+
+1. Download 2D_OPEN_DISCOVERY.zip from Zenodo and keep it zipped. Follow the dataset terms.
+2. Open [Actions](https://github.com/generousjj/tessera/actions), choose a successful run, download its 2D_OPEN_DISCOVERY artifact and extract the artifact.
+3. Open Tessera.html in desktop Chrome and select the original Zenodo ZIP. Drag fragment B to adjust a proposed join. Export your decisions before closing.
+
+The first local search used 62 PNGs. The first three pairs for inspection were RPf_00933 with RPf_00834, RPf_00763 with RPf_00909, and RPf_00939 with RPf_00933. These are unverified hypotheses. Look for continuing painted details across the seam and check for overlap and competing placements.
+
+## Reproduce locally
+
+Use Python 3.11 and run these commands from this folder with the original archives.
+
+```sh
+python -m pip install numpy scipy opencv-python-headless
+python match.py 2D_OPEN_DISCOVERY.zip
+python refine.py
+python benchmark.py 2D_SOLVED.zip
+```
+
+Keep review.html private because it embeds the images. Tessera.html loads images locally instead. Actions retains the numerical results and image-free viewer for seven days.
+
+The baseline searches reversed contour windows at three lengths, estimates rigid poses, and penalizes overlap. It prunes candidates, so coverage of the input does not imply exhaustive pose search. The second pass rewards long, curved contact and penalizes color and distance errors. Scores are heuristic. Lower is better in pairs.json and higher in refined.json.
+
+Each row contains score, A, B, rotation in radians, x and y translation in cropped pixels, edge RMS, nominal window length and mean color difference. Refined rows append contact samples and bend.
+
+metrics.json measures known adjacent pairs among the first ten and average precision per solved group. Missing neighbors contribute zero. It evaluates pair retrieval only. Group membership is known during validation, so results may overestimate performance on mixed fragments.
