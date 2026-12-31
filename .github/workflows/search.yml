@@ -1,0 +1,41 @@
+name: RePAIR 2D
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - archive: 2D_OPEN_DISCOVERY
+            checksum: 2ab087c1b1c7135c98d335019a5f878c
+          - archive: 2D_SOLVED
+            checksum: 8fd40f910b10ea1e02e4db4b57df8eb9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy scipy opencv-python-headless
+      - run: |
+          curl -fL --retry 4 https://zenodo.org/records/15800029/files/${{ matrix.archive }}.zip -o input.zip
+          echo '${{ matrix.checksum }}  input.zip' | md5sum -c -
+          if [[ "${{ matrix.archive }}" == 2D_SOLVED ]]; then
+            python benchmark.py input.zip
+          else
+            python match.py input.zip
+            python refine.py
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.archive }}
+          path: |
+            metrics.json
+            refined.json
+            pairs.json
+            Tessera.html
+          retention-days: 7
