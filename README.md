@@ -4,6 +4,8 @@ Search for possible joins between Pompeii fresco fragments in the [RePAIR datase
 
 ## Review candidates
 
+The gallery at https://generousjj.github.io/tessera/ loads the photos directly from Zenodo and keeps them in the browser. To review results from a new Actions run instead:
+
 1. Download 2D_OPEN_DISCOVERY.zip from Zenodo and keep it zipped. Follow the dataset terms.
 2. Open [Actions](https://github.com/generousjj/tessera/actions), choose a successful run, download its 2D_OPEN_DISCOVERY artifact and extract the artifact.
 3. Open Tessera.html in Safari or Chrome (iPhone needs iOS 16.4 or later) and select the original Zenodo ZIP. Drag fragment B to adjust a proposed join. Export your decisions before closing.

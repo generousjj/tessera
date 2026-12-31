@@ -3,7 +3,7 @@
 body{background:#f5f2eb;color:#243b36;font:15px system-ui;margin:3% auto;padding:0 4%;max-width:1060px}h1{font:44px Georgia;margin:8px 0}small{letter-spacing:2px}a{color:#a04728}button,select,input::file-selector-button{font:inherit;border:1px solid #b3bcb2;border-radius:7px;background:white;color:inherit;padding:9px;cursor:pointer}button:hover,button.active{background:#185449;color:white}section{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}canvas{width:100%;background:#142825;border-radius:12px;touch-action:none;cursor:move}#meta{font:14px monospace}label{display:flex;align-items:center;gap:5px}input{accent-color:#b96543}p{line-height:1.55}#hint{padding:16px;background:#e6e7db;border-radius:10px}select{max-width:100%}
 </style>
 <small>POMPEII / RePAIR · 2D OPEN DISCOVERY</small><h1>Tessera</h1>
-<div id="hint">To see photos, download <a href="https://zenodo.org/records/15800029/files/2D_OPEN_DISCOVERY.zip">2D_OPEN_DISCOVERY.zip</a> from <a href="https://zenodo.org/records/15800029" target="_blank">Zenodo</a>. Keep it zipped. On iPhone, tap Download, then Choose File and pick it from Downloads. Images stay on your device.<p><input type=file id=file accept=".zip,application/zip"></p><span id=status></span></div>
+<div id="hint"><span id=load>Loading photos from Zenodo…</span><progress id=bar max=1 value=0></progress><button id=retry hidden>Try again</button><details id=manual><summary>Use a downloaded file instead</summary><p>Choose the zipped <a href="https://zenodo.org/records/15800029" target="_blank">2D_OPEN_DISCOVERY.zip</a>.</p><input type=file id=file accept=".zip,application/zip"></details><span id=status></span></div>
 <div id=work hidden><button id=return>← All candidates</button><section><button id=prev>←</button><select id=list></select><button id=next>→</button><span id=count></span></section>
 <canvas width=1300 height=710 id=c></canvas>
 <section><label>Rotate B <input id=angle type=range min=-180 max=180 step=.2 value=0></label><label>Zoom <input id=zoom type=range min=.4 max=4 value=1 step=.05></label><label><input type=checkbox id=tint>Highlight B</label><button id=reset>Reset fit</button></section>
@@ -78,7 +78,7 @@ async function show(n){
 }
 function start(){$('hint').hidden=true;loaded=true;render();if($('status').dataset.pick)inspect(i)}
 pairs.forEach(([s,a,b],n)=>$('list').add(new Option((n+1)+'   '+a+' + '+b,n)))
-$('file').onchange=async e=>{try{$('status').textContent='Reading fragments…';await unzip(e.target.files[0]);await start()}catch(err){$('hint').hidden=false;$('status').textContent=err.message}}
+$('file').onchange=async e=>{try{$('status').textContent='Reading fragments…';await unzip(e.target.files[0]);loaded||await start()}catch(err){$('hint').hidden=false;$('status').textContent=err.message}}
 $('list').onchange=e=>show(+e.target.value);$('prev').onclick=()=>show(i-1);$('next').onclick=()=>show(i+1)
 $('reset').onclick=fit;for(let k of ['angle','zoom','tint'])$(k).oninput=draw
 $('c').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,dx,dy]}
@@ -97,7 +97,7 @@ if(!source)start()
 .tile em{display:block;height:4px;background:#e5ded1;margin:12px 0;border-radius:5px}
 .tile em i{display:block;background:#c7734d;height:100%}
 #q{padding:11px;border:1px solid #b3bcb2;border-radius:8px;font:inherit;width:170px}
-#hint input{max-width:100%}@media(pointer:coarse){button,select,input,#q{font-size:16px}input[type=range]{height:32px}#q{width:200px}}#pages{justify-content:center}#list{width:min(100%,270px)}
+#bar{display:block;width:100%;height:10px;margin:12px 0;accent-color:#b96543}#manual{margin-top:12px;font-size:14px}#hint input{max-width:100%}@media(pointer:coarse){button,select,input,#q{font-size:16px}input[type=range]{height:32px}#q{width:200px}}#pages{justify-content:center}#list{width:min(100%,270px)}
 h2{font:32px Georgia;margin-bottom:0}button:disabled{opacity:.5}
 </style>
 <div id=gallery><h2>Candidate joins</h2>
@@ -117,7 +117,7 @@ function render(){
   t.className='tile'
   t.innerHTML='<strong>'+s.toFixed(1)+'%</strong><small>#'+(n+1)+'</small><b>'+a+' + '+b+'</b><em><i style="width:'+100*s/pairs[0][0]+'%"></i></em>'+'Pair match '+m
   $('grid').append(t)
-  t.onclick=()=>{if(!loaded){i=n;$('status').dataset.pick='1';$('status').textContent='Load the ZIP to inspect #'+(n+1);$('file').click();return}inspect(n)}
+  t.onclick=()=>{if(!loaded){i=n;$('status').dataset.pick='1';$('status').textContent='#'+(n+1)+' will open when the photos are ready.';scrollTo(0,0);return}inspect(n)}
   if(loaded){
    let c=document.createElement('canvas');c.width=540;c.height=340;t.append(c)
    Promise.all([get(a),get(b)]).then(([a,b])=>{
@@ -135,4 +135,33 @@ $('return').onclick=()=>{$('work').hidden=true;$('gallery').hidden=false;render(
 $('q').oninput=()=>{offset=0;render()}
 for(let k of ['back','more'])$(k).onclick=()=>{offset+=k==='back'?-12:12;render();$('gallery').scrollIntoView()}
 render()
+// Photos come straight from Zenodo and are kept in this browser for next time
+const ZIP='https://zenodo.org/api/records/15800029/files/2D_OPEN_DISCOVERY.zip/content',SIZE=15967406
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+async function download(){
+ let res=await fetch(ZIP);if(!res.ok)throw Error('Zenodo returned '+res.status)
+ let rd=res.body.getReader(),parts=[],n=0
+ for(;;){let {done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;$('bar').value=n/SIZE;$('load').textContent='Loading photos from Zenodo… '+(n/1e6).toFixed(0)+' of '+(SIZE/1e6).toFixed(0)+' MB'}
+ if(n!==SIZE)throw Error('The transfer was cut short')
+ return new Blob(parts)
+}
+async function auto(){
+ $('retry').hidden=true;$('bar').hidden=false;$('status').textContent=''
+ let store,blob
+ try{store=await caches.open('tessera-photos-1');blob=await (await store.match(ZIP))?.blob();if(blob&&blob.size!==SIZE)blob=null}catch{}
+ let fresh=!blob,err
+ for(let t=0;!blob&&t<4&&!loaded;t++){
+  if(t){$('load').textContent='Zenodo is busy. Trying again…';await wait([0,3000,10000,20000][t])}
+  if(loaded)return
+  try{blob=await download()}catch(e){err=e}
+ }
+ if(loaded)return
+ try{
+  if(!blob)throw err
+  $('load').textContent='Opening photos…';await unzip(blob);if(loaded)return
+  if(fresh)store?.put(ZIP,new Response(blob)).catch(()=>{})
+  start()
+ }catch(e){$('load').textContent='The photos did not load. '+e.message+'.';$('bar').hidden=true;$('retry').hidden=false}
+}
+$('retry').onclick=auto;auto()
 </script>
