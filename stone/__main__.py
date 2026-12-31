@@ -15,9 +15,13 @@ def weights(kind,gap,up,folder=None):
     d=folder or os.environ.get('STONE_WEIGHTS') or f'{HERE}/weights';n=N.Enc3();n.load_state_dict(torch.load(f'{d}/{kind}.pt',weights_only=True));p=f'{d}/{kind}_{gap}_{int(up)}.pkl'
     if not os.path.exists(p):raise SystemExit(f'no trained ranking for {kind}, gap {gap}, up {"known" if up else "unknown"} (looked for {p})')
     return n.eval(),pickle.load(open(p,'rb'))
+def quiet():
+    "one thread per process. set before forking: forking after threads have run can hang"
+    from threadpoolctl import threadpool_limits
+    torch.set_num_threads(1);cv.setNumThreads(1);G['limit']=threadpool_limits(1)
 def one(i):
     "try the likely partners of block i"
-    torch.set_num_threads(1);f,E,hb,S,rk,M,top=[G[k] for k in('f','E','hb','S','rk','M','top')];A=place.Asm([i],f,E,hb);o=[]
+    f,E,hb,S,rk,M,top=[G[k] for k in('f','E','hb','S','rk','M','top')];A=place.Asm([i],f,E,hb);o=[]
     for j in np.flatnonzero((rk[i]<top)|(rk[:,i]<top)):
         j=int(j)
         if j==i:continue
@@ -26,7 +30,7 @@ def one(i):
     return o
 def match(f,kind,gap='small',up=False,top=16,jobs=None,folder=None):
     "f: described blocks. returns every proposed placement with its confidence"
-    place.configure(gap,up);n,(M,C)=weights(kind,gap,up,folder);E=N.embed3(n,f,up);hb=N.hubs(E);S=np.array(N.scores(E,hb,1.));np.fill_diagonal(S,-99);rk=np.argsort(np.argsort(-S,1),1);G.update(f=f,E=E,hb=hb,S=S,rk=rk,M=M,top=top)
+    quiet();place.configure(gap,up);n,(M,C)=weights(kind,gap,up,folder);E=N.embed3(n,f,up);hb=N.hubs(E);S=np.array(N.scores(E,hb,1.));np.fill_diagonal(S,-99);rk=np.argsort(np.argsort(-S,1),1);G.update(f=f,E=E,hb=hb,S=S,rk=rk,M=M,top=top)
     jobs=jobs or os.cpu_count()
     if jobs>1:
         with mp.get_context('fork').Pool(jobs) as p:o=[x for r in p.imap(one,range(len(f)),chunksize=1) for x in r]
@@ -42,7 +46,7 @@ def draw(f,parts,px=900,pad=30):
     return O
 def report(f,U,cl,out,shown=40):
     os.makedirs(f'{out}/img',exist_ok=True);e=html.escape;P=lambda x:round(100*x);inp=lambda m,r,T:dict(block=f[m]['id'],turn_deg=round(float(np.degrees(np.angle(r))),2),shift=[round(T.real,1),round(T.imag,1)])
-    cs=sorted((m for m in cl.values() if len(m)>1),key=len,reverse=True);H=['<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Proposed joins</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:auto;padding:16px}img{max-width:100%;border-radius:6px}figure{margin:0 0 28px}</style><h1>Proposed joins</h1><p>These are suggestions for an expert to check against the stones, not confirmed joins.</p>'];J=dict(note='position = turn(point*scale) + shift, with point in the pixels of the original photo and scale from blocks',blocks={x['id']:round(x['scale'],5) for x in f},clusters=[],pairs=[])
+    cs=sorted((m for m in cl.values() if len(m)>1),key=len,reverse=True);H=['<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Proposed joins</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:auto;padding:16px}img{max-width:100%;border-radius:6px}figure{margin:0 0 28px}</style><h1>Proposed joins</h1><p>These are suggestions for an expert to check against the stones, not confirmed joins.</p>'];J=dict(note='position = turn(point*scale) + shift, with point in the pixels of the original photo (for a 3D scan: its own units, seen face-on, measured from the top left of the block) and scale from blocks',blocks={x['id']:round(x['scale'],5) for x in f},clusters=[],pairs=[])
     H.append(f'<h2>Clusters ({len(cs)})</h2>')
     for n,m in enumerate(cs):cv.imwrite(f'{out}/img/cluster{n+1}.jpg',draw(f,m),[1,88]);J['clusters'].append([inp(k,*p) for k,p in m.items()]);H.append(f'<figure><img loading=lazy src="img/cluster{n+1}.jpg" alt=""><figcaption>Cluster {n+1}: {e(", ".join(f[k]["id"] for k in m))}</figcaption></figure>')
     L=sorted(((x[0],i,j,x[1],x[2]) for (i,j),v in U.items() for x in v[:1]),reverse=True);H.append('<h2>Best pairs</h2>')

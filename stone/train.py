@@ -7,6 +7,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from . import blocks,joins,net as N,place,synth
+from .__main__ import quiet
 GAP={'small':10.,'medium':30.,'large':60.}
 def heights(p,W=2600):
     "face-on height map of a whole relief, about 3.2 million px"
@@ -95,7 +96,7 @@ def main():
     ids=sorted(data);fam=sorted({i.split('__')[0] for i in ids});K=min(a.folds,len(fam))
     if K<2:raise SystemExit('need at least two unrelated reliefs')
     fold={i:fam.index(i.split('__')[0])%K for i in ids};rng=np.random.default_rng(0);J=[(i,data[i],'masonry' if (n+v)%2 else 'broken',float(rng.uniform(6,65)),90000+1000*n+v,a.kind,f'{a.work}/v{n:04d}_{v}.npz') for n,i in enumerate(ids) for v in range(a.views)]
-    with mp.get_context('spawn').Pool(a.jobs) as P:
+    with mp.get_context('spawn').Pool(a.jobs,initializer=quiet) as P:
         F_=[x for x in P.map(view,J,chunksize=1) if x];z=table(F_,a.work);pickle.dump(z,open(f'{a.work}/meta.pkl','wb'));net=lambda k:f'{a.work}/net{k}.pt';P.map(fitnet,[(k,a.steps,a.work,net(k) if k<K else f'{a.out}/{a.kind}.pt',[i for i in ids if fold[i]!=k]) for k in range(K+1)],chunksize=1)
         for gap in a.gaps.split(','):
             for up in map(int,a.up.split(',')):

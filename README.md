@@ -1,5 +1,9 @@
 # Tessera
 
+**Egyptian and other carved blocks:** see [stone/](stone/README.md) for the general matcher, which takes 3D scans or photos.
+
+The rest of this page covers the original Pompeii work.
+
 Search for possible joins between Pompeii fresco fragments in the [RePAIR dataset](https://zenodo.org/records/15800029). This experimental 2D tool uses outlines and color. It cannot verify a physical join or process 3D meshes.
 
 ## Review candidates
@@ -47,6 +51,16 @@ for k in 0 1 2 3; do python $L/multi.py $k 260; done
 python $L/evaluate.py
 python $L/discover.py   # updates site/index.html
 ```
+
+## Whole paintings, straight lines and 3D breaks
+
+Newer scripts in `learned/` fit a loose piece against a whole partial painting (`asm.py`), keep painted lines straight across a seam (`lines.py`), and test the broken surfaces in 3D (`fit3.py`, using the RePAIR scans).
+
+- Putting one piece back into its unseen painting: right first time for 53% of 956 pieces, up from 48% before the line rule.
+- 3D test: 61 of 80 known joins passed and 0 of 80 wrong joins that looked plausible in 2D.
+- 13 of the 62 unsolved pieces were placed, and paintings 107 and 109 joined into one. Conservators' pencil strokes cross or flank most of these seams, so they were probably known before. Do not treat them as discoveries.
+
+These scripts are kept as they were run, in a working folder with `solved/`, `open/`, `prep/` and `out/`.
 
 ## Reproduce the original edge search
 

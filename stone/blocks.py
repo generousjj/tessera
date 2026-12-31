@@ -132,7 +132,7 @@ def load(paths,unit=None,log=print):
     k=SIZE/np.sqrt(np.median([r[5] for r in raw]));o=[]     # px per real unit
     for p,n,kind,a,m,_,s in raw:
         if kind=='scan':
-            _,z,M,s0=facemap(p,900);W=int(round(max(z.shape)*k/s0));C,z,M,s1=facemap(p,max(W,40));m=cv.morphologyEx(M.astype(np.uint8),cv.MORPH_CLOSE,np.ones((5,5),np.uint8));w=M.astype(np.float32);z=np.where(M,z,cv.GaussianBlur(np.where(M,z,0).astype(np.float32),(0,0),3)/np.maximum(cv.GaussianBlur(w,(0,0),3),1e-3)).astype(np.float32);g=1;pic=C if C.any() else np.dstack([shade(z,M)]*3);f=k/s0*s0/k
+            _,z,M,s0=facemap(p,900);W=int(round(max(z.shape)*k/s0));C,z,M,s1=facemap(p,max(W,40));m=cv.morphologyEx(M.astype(np.uint8),cv.MORPH_CLOSE,np.ones((5,5),np.uint8));w=M.astype(np.float32);z=np.where(M,z,cv.GaussianBlur(np.where(M,z,0).astype(np.float32),(0,0),3)/np.maximum(cv.GaussianBlur(w,(0,0),3),1e-3)).astype(np.float32);g=1;pic=C if C.any() else np.dstack([shade(z,M)]*3);f=s1
         else:
             f=k/s;sz=(max(8,int(a.shape[1]*f)),max(8,int(a.shape[0]*f)));pic=cv.resize(a,sz,interpolation=cv.INTER_AREA if f<1 else cv.INTER_CUBIC);m=cv.resize(m,sz,interpolation=cv.INTER_NEAREST);z=cv.cvtColor(pic,cv.COLOR_BGR2GRAY).astype(np.float32);z=np.clip(z/max(20,np.percentile(z[m>0],97)),0,1.15);g=20
         r=describe(z,m,gain=g)
