@@ -54,7 +54,7 @@ Large gaps cannot be rebuilt from nothing yet. Use them as a shortlist next to a
 
 These walls were broken digitally: the cuts are simulated, the two sides of a break wear differently only at random, and photos are rendered from scans. Real blocks will be harder.
 
-**Real fragments.** 214 fragments from the tomb of Nespekashuty (TT 312, Metropolitan Museum of Art, public domain photos) were matched from photos. Of the 40 best pairs with a recorded wall, 38% came from the same wall, against 26% by chance (p = 0.07). None of the top 20 looked like a real join. Many of these photos show broken sides and shadows, so the outline is not the edge of the carved face. The tool gave no pair more than 0.46 confidence.
+**Real fragments.** 214 fragments from the tomb of Nespekashuty (TT 312, Metropolitan Museum of Art, public domain photos) were matched from photos. Of the 40 best pairs with a recorded wall, 38% came from the same wall, against 26% by chance (p = 0.07). None of the top 20 looked like a real join. Many of these photos show broken sides and shadows, so the outline is not the edge of the carved face. The tool gave no pair more than 0.46 confidence. A network trained to cut out just the carved face scored 95% on simulated photos but failed on the real ones, so it is not included. Straight-on photos, 3D scans or hand-drawn outlines are the way forward.
 
 ## Train on other reliefs
 
