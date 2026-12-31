@@ -1,5 +1,8 @@
 name: RePAIR 2D
-on: [push, workflow_dispatch]
+on:
+  workflow_dispatch:
+  push:
+    paths: ['*.py', 'viewer.html', '.github/workflows/search.yml']
 permissions:
   contents: read
 jobs:
