@@ -9,6 +9,6 @@
 set -e
 W=/scratch/users/$USER/tessera; mkdir -p $W
 export SIGN_FONT=$W/NotoSansEgyptianHieroglyphs-Regular.ttf
-[ -f $W/env/ready ] || { uv venv --clear --python 3.12 $W/env; uv pip install --python $W/env/bin/python torch numpy scipy numba pillow opencv-python-headless; touch $W/env/ready; }
+. look/setup.sh
 [ -f $W/views.pkl ] || $W/env/bin/python -m look.walls --work $W --jobs 16
 echo ready to train
