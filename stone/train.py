@@ -1,7 +1,7 @@
 """train the matcher on your own whole reliefs: python -m stone.train WALLS --kind photo --out weights
 WALLS holds one 3D scan per intact relief (GLB, OBJ, PLY, STL). Names that share the text before '__' stay in the same fold.
 Accuracy is always measured on reliefs the network has not seen."""
-import argparse,collections,multiprocessing as mp,os,pickle,time
+import argparse,collections,csv,multiprocessing as mp,os,pickle,time
 import cv2 as cv
 import numpy as np
 import torch
@@ -13,6 +13,9 @@ def heights(p,W=2600):
     "face-on height map of a whole relief, about 3.2 million px"
     _,z,M,s=blocks.facemap(p,500);W=int(min(W*2,500*1800/np.sqrt(M.sum())));C,z,M,s=blocks.facemap(p,W);w=M.astype(np.float32);z=np.where(M,z,0).astype(np.float32);m=cv.morphologyEx(M.astype(np.uint8),cv.MORPH_CLOSE,np.ones((9,9),np.uint8));z=cv.medianBlur(np.where(M,z,cv.GaussianBlur(z,(0,0),3)/np.maximum(cv.GaussianBlur(w,(0,0),3),1e-3)).astype(np.float32),5)
     return dict(z=z,m=m,c=cv.cvtColor(C,cv.COLOR_BGR2GRAY) if C.any() and C[M].std()>3 else None)
+def drawing(p,mm,ppm=1.18):
+    "a scanned line drawing of a whole wall, at the working scale (1.18 px per mm, so a block is about 250 px across). mm: mm per px"
+    a=cv.imread(p,0);f=mm*ppm;a=cv.resize(a,None,fx=f,fy=f,interpolation=cv.INTER_AREA if f<1 else cv.INTER_CUBIC).astype(np.float32)/255;k=cv.resize((a<.75).astype(np.float32),None,fx=.25,fy=.25,interpolation=cv.INTER_AREA);k=cv.copyMakeBorder((k>.02).astype(np.uint8),60,60,60,60,cv.BORDER_CONSTANT,value=0);E=lambda n:cv.getStructuringElement(cv.MORPH_ELLIPSE,(n,n));k=cv.morphologyEx(cv.morphologyEx(k,cv.MORPH_CLOSE,E(75)),cv.MORPH_OPEN,E(41));k=cv.erode(k,E(13))[60:-60,60:-60];m=cv.resize(k,(a.shape[1],a.shape[0]),interpolation=cv.INTER_NEAREST);n,L,st,_=cv.connectedComponentsWithStats(m);big=st[1:,4].max();m=np.isin(L,1+np.flatnonzero(st[1:,4]>.15*big)).astype(np.uint8);c=cv.findContours(m,0,2)[0];m=cv.drawContours(np.zeros_like(m),c,-1,1,-1);x,y,w,h=cv.boundingRect(m);return dict(z=a[y:y+h,x:x+w],m=m[y:y+h,x:x+w],c=None)
 def positives(f,ad,gap=85):
     from scipy.spatial import cKDTree
     o=[]
@@ -20,11 +23,14 @@ def positives(f,ad,gap=85):
         A,B=f[a],f[b];d,j=cKDTree(B['pts']).query(A['pts']);ok=(d<gap)&((A['nrm']*B['nrm'][j]).sum(1)<-.5)
         if ok.any():o.append(np.c_[np.full(ok.sum(),a),np.flatnonzero(ok),np.full(ok.sum(),b),j[ok]])
     return o
+def style(kind,n):return ('strips','strips','masonry','broken')[n%4] if kind=='drawing' else 'masonry' if n%2 else 'broken'
 def view(a):
     "one breaking of one wall, saved as training strips"
     cv.setNumThreads(1);i,p,kind,gap,seed,cam,out=a
     try:_,f,ad=synth.wall(i,pickle.load(open(p,'rb')),kind,gap,.1,np.random.default_rng(seed),cam)
     except Exception as e:return print(i,repr(e)[:100])
+    for x in f:                                # every second sample is plenty, and halves the disk needed
+        for k in('strip','shape','pts','nrm'):x[k]=x[k][::2]
     P=positives(f,ad)
     if not P:return
     o=np.r_[0,np.cumsum([len(x['pts']) for x in f])];np.savez(out,strip=np.concatenate([x['strip'] for x in f]),**{k:np.concatenate([x[k] for x in f]) for k in('shape','pts','nrm')},pair=np.concatenate([np.c_[o[q[:,0]]+q[:,1],o[q[:,2]]+q[:,3]] for q in P]),pid=np.concatenate([np.full(len(q),n) for n,q in enumerate(P)]),id=i);return out
@@ -62,7 +68,7 @@ def right(p,j,T,f):return abs(p[0]*T[0]+p[1]-T[1])<max(40,.25*f[j]['area']**.5) 
 def pile(walls,data,gap,seed,cam):
     rng=np.random.default_rng(seed);f=[];ad=[];wl=[]
     for n,i in enumerate(walls):
-        _,o,a=synth.wall(i,pickle.load(open(data[i],'rb')),'masonry' if (n+seed)%2 else 'broken',GAP[gap],.12,rng,cam);ad+=[(x+len(f),y+len(f)) for x,y in a];wl+=[n]*len(o);f+=o
+        _,o,a=synth.wall(i,pickle.load(open(data[i],'rb')),style(cam,n+seed),GAP[gap],.12,rng,cam);ad+=[(x+len(f),y+len(f)) for x,y in a];wl+=[n]*len(o);f+=o
     return f,ad,wl
 def patches(a):
     "small known clusters + one block that belongs, and decoys"
@@ -85,17 +91,18 @@ def pairs(a):
     from .__main__ import G,one
     k,gap,up,walls,data,cam,netp,seed,M=a;cv.setNumThreads(1);torch.set_num_threads(1);place.configure(gap,up);f,ad,wl=pile(walls,data,gap,seed,cam);net=N.Enc3();net.load_state_dict(torch.load(netp,weights_only=True));E=N.embed3(net.eval(),f,up,4.);hb=N.hubs(E);T=scramble(f,np.random.default_rng(seed),up);S=np.array(N.scores(E,hb,1.));np.fill_diagonal(S,-99);rk=np.argsort(np.argsort(-S,1),1);G.update(f=f,E=E,hb=hb,S=S,rk=rk,M=M,top=16);o=[x for i in range(len(f)) for x in one(i)];y=np.array([wl[x[0]]==wl[x[1]] and right(joins.mul(T[x[0]],(x[3],x[4])),x[1],T[x[1]],f) for x in o]);return k,joins.feats(o),y
 def main():
-    a=argparse.ArgumentParser(prog='python -m stone.train');a.add_argument('walls');a.add_argument('--kind',choices=['photo','scan'],default='photo');a.add_argument('--out',default='weights');a.add_argument('--work',default='work');a.add_argument('--steps',type=int,default=4000);a.add_argument('--views',type=int,default=8);a.add_argument('--folds',type=int,default=4);a.add_argument('--gaps',default='small,medium,large');a.add_argument('--up',default='1,0',help='train for up known (1), unknown (0) or both');a.add_argument('--jobs',type=int,default=os.cpu_count());a=a.parse_args();os.makedirs(a.work,exist_ok=True);os.makedirs(a.out,exist_ok=True)
-    data={}
+    a=argparse.ArgumentParser(prog='python -m stone.train');a.add_argument('walls');a.add_argument('--kind',choices=['photo','scan','drawing'],default='photo');a.add_argument('--scale',help='CSV with columns file,mm_per_px (drawings only)');a.add_argument('--out',default='weights');a.add_argument('--work',default='work');a.add_argument('--steps',type=int,default=4000);a.add_argument('--views',type=int,default=8);a.add_argument('--folds',type=int,default=4);a.add_argument('--gaps',default='small,medium,large');a.add_argument('--up',default='1,0',help='train for up known (1), unknown (0) or both');a.add_argument('--jobs',type=int,default=os.cpu_count());a=a.parse_args();os.makedirs(a.work,exist_ok=True);os.makedirs(a.out,exist_ok=True)
+    data={};unit={r['file']:float(r['mm_per_px']) for r in csv.DictReader(open(a.scale))} if a.scale else {}
+    if a.kind=='drawing' and not unit:raise SystemExit('drawings need --scale, a CSV with columns file,mm_per_px')
     for n in sorted(os.listdir(a.walls)):
         i,x=os.path.splitext(n)
-        if x.lower() not in blocks.MESH:continue
+        if x.lower() not in (blocks.PHOTO if a.kind=='drawing' else blocks.MESH):continue
         p=f'{a.work}/{i}.pkl'
-        if not os.path.exists(p):pickle.dump(heights(os.path.join(a.walls,n)),open(p,'wb'))
+        if not os.path.exists(p):pickle.dump(drawing(os.path.join(a.walls,n),unit[n]) if a.kind=='drawing' else heights(os.path.join(a.walls,n)),open(p,'wb'))
         data[i]=p
     ids=sorted(data);fam=sorted({i.split('__')[0] for i in ids});K=min(a.folds,len(fam))
     if K<2:raise SystemExit('need at least two unrelated reliefs')
-    fold={i:fam.index(i.split('__')[0])%K for i in ids};rng=np.random.default_rng(0);J=[(i,data[i],'masonry' if (n+v)%2 else 'broken',float(rng.uniform(6,65)),90000+1000*n+v,a.kind,f'{a.work}/v{n:04d}_{v}.npz') for n,i in enumerate(ids) for v in range(a.views)]
+    fold={i:fam.index(i.split('__')[0])%K for i in ids};rng=np.random.default_rng(0);J=[(i,data[i],style(a.kind,n+v),float(rng.uniform(6,65)),90000+1000*n+v,a.kind,f'{a.work}/v{n:04d}_{v}.npz') for n,i in enumerate(ids) for v in range(a.views)]
     with mp.get_context('spawn').Pool(a.jobs,initializer=quiet) as P:
         F_=[x for x in P.map(view,J,chunksize=1) if x];z=table(F_,a.work);pickle.dump(z,open(f'{a.work}/meta.pkl','wb'));net=lambda k:f'{a.work}/net{k}.pt';P.map(fitnet,[(k,a.steps,a.work,net(k) if k<K else f'{a.out}/{a.kind}.pt',[i for i in ids if fold[i]!=k]) for k in range(K+1)],chunksize=1)
         for gap in a.gaps.split(','):
