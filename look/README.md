@@ -2,9 +2,19 @@
 
 The matcher in `stone/` compares thin strips along the edges. This one looks at two blocks placed together and asks whether the carving continues across the seam, including across a gap or a worn edge. It looks twice: close, to read signs, and wide, to follow figures. While it learns, it also has to name 1,071 hieroglyphs that have been broken in two, so it knows what a jackal or an owl looks like.
 
-**Work in progress.** On 209 drawings of real Luxor blocks (146 known joins, never used for training), a true neighbour is in the top 10 for 37% of blocks with this model, 33% with the edge matcher and 37-42% with both together, depending on the model and how the scores are combined; chance is 10%. With only 137 blocks that have a known neighbour, these differences are mostly within noise. Scores on simulated walls rose from 30% to 40% between versions without a clear gain on real blocks, so do not judge a model by them.
+**Work in progress.** Tested on 224 drawings of real Luxor blocks from two volumes (152 with a known neighbour, 168 known joins), none used for training. Share of blocks with a true neighbour in the top 10 (chance is about 10%):
 
-**Line check (`lines.py`, no training).** It extends straight carved lines across the gap and scores whether they meet a line on the other block. Adding it with equal weight to this model and the edge matcher raised top-10 from 37% to 48% on the same Luxor blocks, and 8 of the 10 most confident pairs were true neighbours (5 before). The idea came from looking at joins missed in this same test, so it was then checked, unchanged, on 15 blocks from another Luxor scene (22 known joins, hidden among the first 209). **It did not hold up there:** 11 of 15 had a true neighbour in the top 10 with the line check and 13 without it. In that scene the lines often point to the right place, but the picture model had not offered that place as a candidate. Treat the 48% as optimistic. Erasing the artists' damage shading before matching gave no clear gain.
+| | Top 1 | Top 10 | True pairs among the 10 most confident |
+| --- | --- | --- | --- |
+| Edge matcher (`stone/`) | 11% | 38% | 1 |
+| Small picture model, alone | 13% | 38% | 3 |
+| **Picture model in `weights/`, alone** | 16% | 47% | 3 |
+| Small model + edges + lines | 22% | 47% | 7 |
+| **Picture model + edges + lines** (the shortlist tool) | **22%** | **53%** | **9** |
+
+The larger model beats the small one alone by 1 to 17 points (95% interval). For the full mix the gain is less certain (-1 to 11 points). The mix was chosen on most of these blocks, so expect somewhat less elsewhere. Artists' damage shading, wide gaps and short contact still defeat it.
+
+**Line check (`lines.py`, no training).** It extends straight carved lines across the gap and scores whether they meet a line on the other block. It helps most in scenes with long diagonals such as rigging. On 15 blocks from a second scene, mostly upright text columns, it did not help the small model. Erasing the damage shading before matching gave no clear gain.
 
 ## Make a shortlist for an expert
 
