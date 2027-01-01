@@ -14,3 +14,5 @@ It learns only from material anyone may use:
     python -m look.train      # picks up where it left off if interrupted
 
 On Stanford's FarmShare, from this repository's folder: `sbatch look/farmshare.sh`
+
+On Kaggle (free GPU): import `look/kaggle.ipynb`, choose GPU T4 x2 and Internet On, then Save & Run All.

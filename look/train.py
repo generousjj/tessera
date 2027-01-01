@@ -65,27 +65,30 @@ def aug(a,b,v):
     return tuple(torch.where(f,torch.where(v[:,None,None,None],x.flip(3),x.flip(3)[:,[0,2,1]]),x) for x in(a,b))
 def batch(q,dev):return [torch.from_numpy(x).to(dev,non_blocking=True) for x in q]
 def main():
-    a=argparse.ArgumentParser(prog='python -m look.train');a.add_argument('--work',default='work');a.add_argument('--out',default='look.pt');a.add_argument('--steps',type=int,default=40000);a.add_argument('--groups',type=int,default=24,help='questions per step, 32 pictures each');a.add_argument('--width',type=float,default=2);a.add_argument('--jobs',type=int,default=max(1,(os.cpu_count() or 4)-2));a.add_argument('--every',type=int,default=500);a.add_argument('--lr',type=float,default=2e-3);a=a.parse_args()
+    a=argparse.ArgumentParser(prog='python -m look.train');a.add_argument('--work',default='work');a.add_argument('--out',default='look.pt');a.add_argument('--steps',type=int,default=40000);a.add_argument('--groups',type=int,default=24,help='questions per step, 32 pictures each');a.add_argument('--width',type=float,default=2);a.add_argument('--jobs',type=int,default=max(1,(os.cpu_count() or 4)-2));a.add_argument('--every',type=int,default=500);a.add_argument('--lr',type=float,default=2e-3);a.add_argument('--hours',type=float,default=1e9,help='finish within this much training time, even if that means fewer steps');a=a.parse_args()
     dev='cuda' if torch.cuda.is_available() else 'cpu';V=pickle.load(open(f'{a.work}/views.pkl','rb'));G,_=signs.signs();w=tuple(int(x*a.width) for x in(24,48,96,144));torch.manual_seed(0)
     held=lambda f:f!='signs' and zlib.crc32(f.encode())%12==0;T=[v for v in V if not held(v[0])];E=[v for v in V if held(v[0])];print(dev,len(T),'views to learn from,',len(E),'kept back for testing',flush=True)
     A=V[0][1][0];P=props(A[1],V[0][1][1][1],1,MINO,.94,True);both(A,A,0,0,True,np.zeros((3,SA,SA),np.float32),np.zeros((3,SB,SB),np.float32))       # compile before forking
     Q,QE=mp.Queue(24),mp.Queue(4);W=[mp.Process(target=maker,args=(s+int(time.time())%10**6,Q,T,G,a.groups),daemon=True) for s in range(a.jobs)]+[mp.Process(target=maker,args=(7,QE,E or T,G,8),daemon=True)];[x.start() for x in W];test=[QE.get() for _ in range(12)];W[-1].terminate()
-    net=Look2(w=w).to(dev);opt=torch.optim.AdamW(net.parameters(),a.lr/2,weight_decay=2e-2);sch=torch.optim.lr_scheduler.OneCycleLR(opt,a.lr,total_steps=a.steps+1,pct_start=.1);it=0;ck=a.out+'.resume'
-    if os.path.exists(ck):z=torch.load(ck,map_location=dev,weights_only=False);net.load_state_dict(z['net']);opt.load_state_dict(z['opt']);sch.load_state_dict(z['sch']);it=z['it'];print('carrying on from step',it,flush=True)
-    L=[];t0=time.time();ac=lambda:torch.autocast(dev,torch.bfloat16,enabled=dev=='cuda')
+    net=Look2(w=w).to(dev);opt=torch.optim.AdamW(net.parameters(),a.lr/2,weight_decay=2e-2);it=0;spent=0.;ck=a.out+'.resume'
+    if os.path.exists(ck):z=torch.load(ck,map_location=dev,weights_only=False);net.load_state_dict(z['net']);opt.load_state_dict(z['opt']);it=z['it'];spent=z.get('spent',0.);print('carrying on from step',it,flush=True)
+    L=[];t0=time.time();half=dev=='cuda' and not torch.cuda.is_bf16_supported(including_emulation=False);sc=torch.amp.GradScaler(dev,enabled=half);ac=lambda:torch.autocast(dev,torch.float16 if half else torch.bfloat16,enabled=dev=='cuda')      # older GPUs only have float16
+    done=lambda:max(it/a.steps,(spent+time.time()-t0)/3600/a.hours)
+    def rate(p):return a.lr*(.04+.96*(1-np.cos(np.pi*p/.1))/2 if p<.1 else max(1e-4,(1+np.cos(np.pi*min(1,(p-.1)/.9)))/2))       # warm up, then cool down to the end of the run
     def run(q):
         x,b,v,s,sv,k=batch(q,dev);return x.float(),b.float(),v,s.float(),sv,k
-    while it<a.steps:
+    while done()<1:
+        for g in opt.param_groups:g['lr']=rate(done())
         net.train();x,b,v,s,sv,k=run(Q.get());x,b=aug(x,b,v)
         with ac():f=net(x,b,v).view(-1,NG);q=net.name(s,sv)
         f,q=f.float(),q.float();h=torch.zeros_like(f);h[:,0]=1;y=torch.zeros(len(f),dtype=torch.long,device=dev);ce=F.cross_entropy(f,y)
-        l=ce+.5*F.binary_cross_entropy_with_logits(f,h,weight=1+h*6)+.25*F.cross_entropy(q,k);opt.zero_grad();l.backward();nn.utils.clip_grad_norm_(net.parameters(),5);opt.step();sch.step();it+=1
+        l=ce+.5*F.binary_cross_entropy_with_logits(f,h,weight=1+h*6)+.25*F.cross_entropy(q,k);opt.zero_grad();sc.scale(l).backward();sc.unscale_(opt);nn.utils.clip_grad_norm_(net.parameters(),5);sc.step(opt);sc.update();it+=1
         if it%10==0:L.append((ce.item(),(f.argmax(1)==0).float().mean().item(),(q.argmax(1)==k).float().mean().item()))
-        if it%a.every==0 or it==a.steps:
+        if it%a.every==0 or done()>=1:
             net.eval();r=[]
             with torch.no_grad(),ac():
                 for q_ in test:x,b,v,s,sv,k=run(q_);r.append(((net(x,b,v).view(-1,NG).argmax(1)==0).float().mean().item(),(net.name(s,sv).argmax(1)==k).float().mean().item()))
-            m,e=np.mean(L,0),np.mean(r,0);L=[];print(f'step {it}  learning: right join of 32 {m[1]:.3f}, signs named {m[2]:.3f} | unseen walls: {e[0]:.3f}, {e[1]:.3f} | {time.time()-t0:.0f} s, queue {Q.qsize()}',flush=True)
-            torch.save(dict(net=net.state_dict(),width=w),a.out+'.part');os.replace(a.out+'.part',a.out);torch.save(dict(net=net.state_dict(),opt=opt.state_dict(),sch=sch.state_dict(),it=it),ck+'.part');os.replace(ck+'.part',ck)
+            m,e=np.mean(L or [(0,0,0)],0),np.mean(r,0);L=[];print(f'step {it}  learning: right join of 32 {m[1]:.3f}, signs named {m[2]:.3f} | unseen walls: {e[0]:.3f}, {e[1]:.3f} | {time.time()-t0:.0f} s, queue {Q.qsize()}',flush=True)
+            torch.save(dict(net=net.state_dict(),width=w),a.out+'.part');os.replace(a.out+'.part',a.out);torch.save(dict(net=net.state_dict(),opt=opt.state_dict(),it=it,spent=spent+time.time()-t0),ck+'.part');os.replace(ck+'.part',ck)
     [x.kill() for x in W];sys.stdout.flush();os._exit(0)      # the picture makers never stop by themselves
 if __name__=='__main__':main()
