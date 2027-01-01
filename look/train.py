@@ -21,8 +21,16 @@ def wear(Z,rng):
             if rng.random()<.6:n&=(a*x+b*y)<1-rng.exponential(.07)
     n=(n&(m>0)).astype(np.uint8)
     return Z if n.sum()<.45*m.sum() or n.sum()<300 else (Z[0]*n,n)+tuple(Z[2:])
+class Walls:
+    "all blocks in one flat array, so that many workers can share it without each slowly making its own copy"
+    def __init__(s,V):
+        s.fam=[f for f,_ in V];s.first=np.cumsum([0]+[len(b) for _,b in V]);B=[z for _,b in V for z in b];s.sh=np.array([z[0].shape for z in B],np.int32);s.xy=np.array([(z[2],z[3]) for z in B],np.float64);s.at=np.r_[0,np.cumsum(2*s.sh.prod(1,dtype=np.int64))];s.d=np.empty(s.at[-1],np.uint8)
+        for k,z in enumerate(B):n=z[0].size;o=s.at[k];s.d[o:o+n]=z[0].ravel();s.d[o+n:o+2*n]=z[1].ravel()
+    def __len__(s):return len(s.fam)
+    def block(s,k):h,w=s.sh[k];o=s.at[k];n=int(h)*int(w);return s.d[o:o+n].reshape(h,w),s.d[o+n:o+2*n].reshape(h,w),s.xy[k,0],s.xy[k,1]
+    def __getitem__(s,i):return s.fam[i],[s.block(k) for k in range(s.first[i],s.first[i+1])]
 def maker(seed,Q,V,G,GR):
-    cv.setNumThreads(1);rng=np.random.default_rng(seed);fam=np.array([f=='signs' for f,_ in V]);I1,I2=np.flatnonzero(fam),np.flatnonzero(~fam)
+    cv.setNumThreads(1);rng=np.random.default_rng(seed);fam=np.array([f=='signs' for f in V.fam]);I1,I2=np.flatnonzero(fam),np.flatnonzero(~fam)
     while True:
         Xa=np.zeros((GR*NG,3,SA,SA),np.float32);Xb=np.zeros((GR*NG,3,SB,SB),np.float32);vt=np.zeros(GR*NG,bool);g=0
         while g<GR:
@@ -67,9 +75,9 @@ def batch(q,dev):return [torch.from_numpy(x).to(dev,non_blocking=True) for x in 
 def main():
     a=argparse.ArgumentParser(prog='python -m look.train');a.add_argument('--work',default='work');a.add_argument('--out',default='look.pt');a.add_argument('--steps',type=int,default=40000);a.add_argument('--groups',type=int,default=24,help='questions per step, 32 pictures each');a.add_argument('--width',type=float,default=2);a.add_argument('--jobs',type=int,default=max(1,(os.cpu_count() or 4)-2));a.add_argument('--every',type=int,default=500);a.add_argument('--lr',type=float,default=2e-3);a.add_argument('--hours',type=float,default=1e9,help='finish within this much training time, even if that means fewer steps');a=a.parse_args()
     dev='cuda' if torch.cuda.is_available() else 'cpu';V=pickle.load(open(f'{a.work}/views.pkl','rb'));G,_=signs.signs();w=tuple(int(x*a.width) for x in(24,48,96,144));torch.manual_seed(0)
-    held=lambda f:f!='signs' and zlib.crc32(f.encode())%12==0;T=[v for v in V if not held(v[0])];E=[v for v in V if held(v[0])];print(dev,len(T),'views to learn from,',len(E),'kept back for testing',flush=True)
-    A=V[0][1][0];P=props(A[1],V[0][1][1][1],1,MINO,.94,True);both(A,A,0,0,True,np.zeros((3,SA,SA),np.float32),np.zeros((3,SB,SB),np.float32))       # compile before forking
-    Q,QE=mp.Queue(24),mp.Queue(4);W=[mp.Process(target=maker,args=(s+int(time.time())%10**6,Q,T,G,a.groups),daemon=True) for s in range(a.jobs)]+[mp.Process(target=maker,args=(7,QE,E or T,G,8),daemon=True)];[x.start() for x in W];test=[QE.get() for _ in range(12)];W[-1].terminate()
+    held=lambda f:f!='signs' and zlib.crc32(f.encode())%12==0;T=[v for v in V if not held(v[0])];E=[v for v in V if held(v[0])];E=E or T;A=V[0][1][0];Z=V[0][1][1];T,E=Walls(T),Walls(E);del V;print(dev,len(T),'views to learn from,',len(E),'kept back for testing',flush=True)
+    P=props(A[1],Z[1],1,MINO,.94,True);both(A,A,0,0,True,np.zeros((3,SA,SA),np.float32),np.zeros((3,SB,SB),np.float32))       # compile before forking
+    Q,QE=mp.Queue(24),mp.Queue(4);W=[mp.Process(target=maker,args=(s+int(time.time())%10**6,Q,T,G,a.groups),daemon=True) for s in range(a.jobs)]+[mp.Process(target=maker,args=(7,QE,E,G,8),daemon=True)];[x.start() for x in W];test=[QE.get() for _ in range(12)];W[-1].terminate()
     net=Look2(w=w).to(dev);opt=torch.optim.AdamW(net.parameters(),a.lr/2,weight_decay=2e-2);it=0;spent=0.;ck=a.out+'.resume'
     if os.path.exists(ck):z=torch.load(ck,map_location=dev,weights_only=False);net.load_state_dict(z['net']);opt.load_state_dict(z['opt']);it=z['it'];spent=z.get('spent',0.);print('carrying on from step',it,flush=True)
     L=[];t0=time.time();half=dev=='cuda' and not torch.cuda.is_bf16_supported(including_emulation=False);sc=torch.amp.GradScaler(dev,enabled=half);ac=lambda:torch.autocast(dev,torch.float16 if half else torch.bfloat16,enabled=dev=='cuda')      # older GPUs only have float16
