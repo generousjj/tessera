@@ -4,6 +4,8 @@ The matcher in `stone/` compares thin strips along the edges. This one looks at 
 
 **Work in progress.** On 209 drawings of real Luxor blocks (146 known joins, never used for training), a true neighbour is in the top 10 for 37% of blocks with this model, 33% with the edge matcher and 37-42% with both together, depending on the model and how the scores are combined; chance is 10%. With only 137 blocks that have a known neighbour, these differences are mostly within noise. Scores on simulated walls rose from 30% to 40% between versions without a clear gain on real blocks, so do not judge a model by them.
 
+**Line check (`lines.py`, no training).** It extends straight carved lines across the gap and scores whether they meet a line on the other block. Adding it with equal weight to this model and the edge matcher raised top-10 from 37% to 48% on the same Luxor blocks, and 8 of the 10 most confident pairs were true neighbours (5 before). The idea came from looking at joins missed in this same test, so it still needs confirming on other blocks. Erasing the artists' damage shading before matching gave no clear gain.
+
 It learns only from material anyone may use:
 - C. R. Lepsius, *Denkmäler aus Aegypten und Aethiopien* (1849-59, public domain), scans by ULB Halle
 - made-up inscriptions set in Noto Sans Egyptian Hieroglyphs (SIL Open Font License)
