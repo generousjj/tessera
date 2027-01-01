@@ -5,8 +5,9 @@ import torch.nn as nn
 from .render import render
 SA,FA,SB,FB=64,1,48,2
 class Eye(nn.Module):
+    "group norm, not batch norm: joins and single signs share this eye and must not disturb each other"
     def __init__(s,w):
-        super().__init__();c=lambda i,o,st,k=3:nn.Sequential(nn.Conv2d(i,o,k,stride=st,padding=k//2,bias=False),nn.BatchNorm2d(o),nn.ReLU());s.a=nn.Sequential(c(4,w[0],2,5),c(w[0],w[1],2));s.b=c(w[1],w[1],1);s.c=c(w[1],w[2],2);s.d=c(w[2],w[2],1);s.d2=c(w[2],w[2],1);s.e=c(w[2],w[3],2);s.f=c(w[3],w[3],1)
+        super().__init__();c=lambda i,o,st,k=3:nn.Sequential(nn.Conv2d(i,o,k,stride=st,padding=k//2,bias=False),nn.GroupNorm(8,o),nn.ReLU());s.a=nn.Sequential(c(4,w[0],2,5),c(w[0],w[1],2));s.b=c(w[1],w[1],1);s.c=c(w[1],w[2],2);s.d=c(w[2],w[2],1);s.d2=c(w[2],w[2],1);s.e=c(w[2],w[3],2);s.f=c(w[3],w[3],1)
     def forward(s,x):
         x=s.a(x);x=x+s.b(x);x=s.c(x);x=x+s.d(x);x=x+s.d2(x);x=s.e(x);x=x+s.f(x);h=x.shape[2]
         return torch.cat([x.mean((2,3)),x.amax((2,3)),x[:,:,h//2-1:h//2+1].mean((2,3))],1)      # whole picture, strongest cue, and the seam itself
