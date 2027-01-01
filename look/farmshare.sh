@@ -12,9 +12,11 @@
 set -e
 export OMP_NUM_THREADS=2 SIGN_FONT=/scratch/users/$USER/tessera/NotoSansEgyptianHieroglyphs-Regular.ttf
 W=/scratch/users/$USER/tessera; mkdir -p $W
+[ -f $W/done ] && { echo 'finished: already trained, look.pt is in your home folder'; exit 0; }
 nvidia-smi
 . look/setup.sh
 [ -f $W/views.pkl ] || $W/env/bin/python -m look.walls --work $W --jobs 16
 $W/env/bin/python -m look.train --work $W --out $W/look.pt --jobs 14
 cp $W/look.pt ~/look.pt
+touch $W/done
 echo finished: look.pt is in your home folder
