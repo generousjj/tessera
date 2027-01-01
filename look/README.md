@@ -2,7 +2,7 @@
 
 The matcher in `stone/` compares thin strips along the edges. This one looks at two blocks placed together and asks whether the carving continues across the seam, including across a gap or a worn edge. It looks twice: close, to read signs, and wide, to follow figures. While it learns, it also has to name 1,071 hieroglyphs that have been broken in two, so it knows what a jackal or an owl looks like.
 
-**Work in progress.** It has not yet beaten the edge matcher on real blocks.
+**Work in progress.** On 209 drawings of real Luxor blocks (146 known joins, never used for training), a true neighbour is in the top 10 for 37% of blocks with this model, 33% with the edge matcher and 37-42% with both together, depending on the model and how the scores are combined; chance is 10%. With only 137 blocks that have a known neighbour, these differences are mostly within noise. Scores on simulated walls rose from 30% to 40% between versions without a clear gain on real blocks, so do not judge a model by them.
 
 It learns only from material anyone may use:
 - C. R. Lepsius, *Denkmäler aus Aegypten und Aethiopien* (1849-59, public domain), scans by ULB Halle
