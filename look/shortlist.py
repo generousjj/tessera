@@ -36,7 +36,7 @@ def look(i):
         for j in range(len(B)):
             if j==i:continue
             P=props(B[i][1],B[j][1],G['step'],MINO,.94,v)
-            if len(P):R+=[(j,int(x),int(y)) for x,y,_,_,sd in P if sd<6]
+            if len(P):R+=[(j,int(x),int(y)) for x,y,*_ in P]         # uneven gaps too: on worn blocks 4 in 10 true joins have one
         sc=[]
         for q in range(0,len(R),256):
             r=R[q:q+256];a=np.zeros((len(r),3,SA,SA),np.float32);b=np.zeros((len(r),3,SB,SB),np.float32)
