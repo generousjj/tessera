@@ -8,7 +8,8 @@ import torch.nn.functional as F
 from . import signs
 from .net import Look2,SA,SB,both
 from .render import MINO,props
-NG=32
+NG=32         # pictures per question: the right one, NS of the same two blocks in a wrong position, and the rest with other blocks
+NS=11
 def wear(Z,rng):
     "what centuries in a blockyard do: smooth outline, slanted trimmed edges, rounded corners. position in the wall is unchanged"
     m=Z[1];h,w=m.shape;k=int(rng.choice([3,5,7]));n=(cv.GaussianBlur(np.pad(m*255,6),(2*k+1,2*k+1),0)[6:-6,6:-6]>int(rng.integers(120,165)))
@@ -46,9 +47,8 @@ def maker(seed,Q,V,G,GR):
             sl,pe=(0,1) if vert else (1,0);t=np.array([dx,dy]);e=abs(P[:,sl]-t[sl]);ok=np.flatnonzero((e<=1.6)&(abs(P[:,pe]-t[pe])<20))
             if not len(ok):continue
             far=np.flatnonzero(e>=4);nr=np.flatnonzero((e>=4)&(e<14));rows=[(Z,P[rng.choice(ok)])]
-            for _ in range(8):
-                u=nr if rng.random()<.4 and len(nr) else far
-                if len(u):rows.append((Z,P[rng.choice(u)]))
+            if len(far)<NS:continue
+            k=min(len(nr),int(rng.integers(3,8)));u=rng.choice(nr,k,replace=False) if k else nr[:0];w=np.setdiff1d(far,u);rows+=[(Z,P[q]) for q in np.r_[u,rng.choice(w,NS-k,replace=False)]]
             k=0
             while len(rows)<NG and k<200:
                 k+=1;W=B if rng.random()<.35 else V[pick()][1];j=int(rng.integers(len(W)))
@@ -90,13 +90,13 @@ def main():
         net.train();x,b,v,s,sv,k=run(Q.get());x,b=aug(x,b,v)
         with ac():f=net(x,b,v).view(-1,NG);q=net.name(s,sv)
         f,q=f.float(),q.float();h=torch.zeros_like(f);h[:,0]=1;y=torch.zeros(len(f),dtype=torch.long,device=dev);ce=F.cross_entropy(f,y)
-        l=ce+.5*F.binary_cross_entropy_with_logits(f,h,weight=1+h*6)+.25*F.cross_entropy(q,k);opt.zero_grad();sc.scale(l).backward();sc.unscale_(opt);nn.utils.clip_grad_norm_(net.parameters(),5);sc.step(opt);sc.update();it+=1
-        if it%10==0:L.append((ce.item(),(f.argmax(1)==0).float().mean().item(),(q.argmax(1)==k).float().mean().item()))
+        l=ce+.4*F.cross_entropy(f[:,:NS+1],y)+.5*F.binary_cross_entropy_with_logits(f,h,weight=1+h*6)+.25*F.cross_entropy(q,k);opt.zero_grad();sc.scale(l).backward();sc.unscale_(opt);nn.utils.clip_grad_norm_(net.parameters(),5);sc.step(opt);sc.update();it+=1
+        if it%10==0:L.append((ce.item(),(f.argmax(1)==0).float().mean().item(),(f[:,:NS+1].argmax(1)==0).float().mean().item(),(q.argmax(1)==k).float().mean().item()))
         if it%a.every==0 or done()>=1:
             net.eval();r=[]
             with torch.no_grad(),ac():
-                for q_ in test:x,b,v,s,sv,k=run(q_);r.append(((net(x,b,v).view(-1,NG).argmax(1)==0).float().mean().item(),(net.name(s,sv).argmax(1)==k).float().mean().item()))
-            m,e=np.mean(L or [(0,0,0)],0),np.mean(r,0);L=[];print(f'step {it}  learning: right join of 32 {m[1]:.3f}, signs named {m[2]:.3f} | unseen walls: {e[0]:.3f}, {e[1]:.3f} | {time.time()-t0:.0f} s, queue {Q.qsize()}',flush=True)
+                for q_ in test:x,b,v,s,sv,k=run(q_);f=net(x,b,v).view(-1,NG);r.append(((f.argmax(1)==0).float().mean().item(),(f[:,:NS+1].argmax(1)==0).float().mean().item(),(net.name(s,sv).argmax(1)==k).float().mean().item()))
+            m,e=np.mean(L or [(0,0,0,0)],0),np.mean(r,0);L=[];print(f'step {it}  learning: right join of 32 {m[1]:.3f}, right place of 12 {m[2]:.3f}, signs named {m[3]:.3f} | unseen walls: {e[0]:.3f}, {e[1]:.3f}, {e[2]:.3f} | {time.time()-t0:.0f} s, queue {Q.qsize()}',flush=True)
             torch.save(dict(net=net.state_dict(),width=w),a.out+'.part');os.replace(a.out+'.part',a.out);torch.save(dict(net=net.state_dict(),opt=opt.state_dict(),it=it,spent=spent+time.time()-t0),ck+'.part');os.replace(ck+'.part',ck)
     [x.kill() for x in W];sys.stdout.flush();os._exit(0)      # the picture makers never stop by themselves
 if __name__=='__main__':main()
